@@ -10,4 +10,5 @@ export * from './orders';
 export * from './product-views';
 export * from './wishlists';
 export * from './notifications';
+export * from './activity-logs';
 export { categories, type Category, type NewCategory } from './products'; 

@@ -8,8 +8,9 @@ import {
   addresses,
   products,
   productVariants,
+  activityLogs,
 } from '../../../db/schema';
-import { eq, and, desc, gte, lte, ilike, or } from 'drizzle-orm';
+import { eq, and, desc, gte, lte, ilike, or, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 
 function ensureAdmin(ctx: any) {
@@ -246,6 +247,190 @@ export const adminRouter = router({
         page: input.page,
         limit: input.limit,
         totalPages: Math.ceil(total / input.limit),
+      };
+    }),
+
+  // Get dashboard statistics
+  getDashboardStats: procedure
+    .query(async ({ ctx }) => {
+      ensureAdmin(ctx);
+
+      // Get today's date at midnight
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      // Total revenue and order count
+      const allOrders = await ctx.db.select().from(orders);
+      const totalRevenue = allOrders.reduce((sum, order) => {
+        return sum + parseFloat(order.total.toString());
+      }, 0);
+
+      // Orders today
+      const ordersToday = allOrders.filter(
+        (o) => new Date(o.createdAt).getTime() >= todayStart.getTime()
+      );
+      const revenueToday = ordersToday.reduce((sum, order) => {
+        return sum + parseFloat(order.total.toString());
+      }, 0);
+
+      // Customer count
+      const customerList = await ctx.db.select().from(users).where(eq(users.role, 'customer'));
+      const totalCustomers = customerList.length;
+
+      // Average order value
+      const averageOrderValue = allOrders.length > 0 ? totalRevenue / allOrders.length : 0;
+
+      return {
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        totalOrders: allOrders.length,
+        totalCustomers,
+        ordersToday: ordersToday.length,
+        revenueToday: Math.round(revenueToday * 100) / 100,
+        averageOrderValue: Math.round(averageOrderValue * 100) / 100,
+      };
+    }),
+
+  // Get revenue analytics data for chart (last 30 days)
+  getRevenueAnalytics: procedure
+    .query(async ({ ctx }) => {
+      ensureAdmin(ctx);
+
+      const allOrders = await ctx.db.select().from(orders);
+
+      // Group by date
+      const revenueByDate: Record<string, number> = {};
+      allOrders.forEach((order) => {
+        const date = new Date(order.createdAt);
+        const dateStr = date.toISOString().split('T')[0]; // YYYY-MM-DD
+        if (!revenueByDate[dateStr]) {
+          revenueByDate[dateStr] = 0;
+        }
+        revenueByDate[dateStr] += parseFloat(order.total.toString());
+      });
+
+      // Generate last 30 days
+      const last30Days = [];
+      for (let i = 29; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+        const dateStr = date.toISOString().split('T')[0];
+        last30Days.push({
+          date: dateStr,
+          revenue: Math.round((revenueByDate[dateStr] || 0) * 100) / 100,
+        });
+      }
+
+      return last30Days;
+    }),
+
+  // Get low stock products
+  getLowStockProducts: procedure
+    .input(
+      z.object({
+        threshold: z.number().default(10),
+        limit: z.number().min(1).max(50).default(20),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const lowStockProducts = await ctx.db
+        .select()
+        .from(products)
+        .where(sql`${products.inventory} <= ${input.threshold}`)
+        .limit(input.limit);
+
+      return lowStockProducts.map((p) => ({
+        id: p.id,
+        name: p.name,
+        inventory: p.inventory,
+        price: parseFloat(p.price.toString()),
+        thumbnailUrl: p.thumbnailUrl,
+        critical: p.inventory < 5,
+      }));
+    }),
+
+  // Get recent activity feed
+  getRecentActivity: procedure
+    .input(
+      z.object({
+        limit: z.number().min(1).max(100).default(20),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const recentActivities = await ctx.db
+        .select({
+          activity: activityLogs,
+          user: users,
+        })
+        .from(activityLogs)
+        .leftJoin(users, eq(activityLogs.userId, users.id))
+        .orderBy(desc(activityLogs.createdAt))
+        .limit(input.limit);
+
+      return recentActivities.map((record) => ({
+        id: record.activity.id,
+        action: record.activity.action,
+        entityType: record.activity.entityType,
+        entityId: record.activity.entityId,
+        metadata: record.activity.metadata,
+        timestamp: record.activity.createdAt,
+        userName: record.user
+          ? `${record.user.firstName || ''} ${record.user.lastName || ''}`.trim() ||
+            record.user.email
+          : 'System',
+        userEmail: record.user?.email,
+      }));
+    }),
+
+  // Get user activity summary
+  getUserActivitySummary: procedure
+    .query(async ({ ctx }) => {
+      ensureAdmin(ctx);
+
+      const allUsers = await ctx.db.select().from(users);
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const weekAgo = new Date();
+      weekAgo.setDate(weekAgo.getDate() - 7);
+
+      const monthAgo = new Date();
+      monthAgo.setDate(monthAgo.getDate() - 30);
+
+      // New users
+      const newUsersToday = allUsers.filter(
+        (u) => new Date(u.createdAt).getTime() >= todayStart.getTime()
+      ).length;
+
+      const newUsersThisWeek = allUsers.filter(
+        (u) => new Date(u.createdAt).getTime() >= weekAgo.getTime()
+      ).length;
+
+      const newUsersThisMonth = allUsers.filter(
+        (u) => new Date(u.createdAt).getTime() >= monthAgo.getTime()
+      ).length;
+
+      // Active users (users with orders in last 7 days)
+      const allOrders = await ctx.db.select().from(orders);
+      const userIdsWithOrders = new Set(
+        allOrders
+          .filter((o) => new Date(o.createdAt).getTime() >= weekAgo.getTime())
+          .map((o) => o.userId)
+      );
+      const activeUsers = userIdsWithOrders.size;
+
+      const totalUsers = allUsers.length;
+
+      return {
+        newUsersToday,
+        newUsersWeek: newUsersThisWeek,
+        newUsersMonth: newUsersThisMonth,
+        activeUsers,
+        totalUsers,
+        growthTrend: totalUsers > 0 ? ((newUsersThisMonth / totalUsers) * 100).toFixed(1) : '0',
       };
     }),
 });

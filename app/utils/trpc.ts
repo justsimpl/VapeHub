@@ -17,7 +17,6 @@ export function createSSRClient() {
         url: typeof window !== 'undefined'
           ? `${window.location.protocol}//${window.location.host}/api/trpc`
           : 'http://localhost:3000/api/trpc',
-        credentials: 'include',
       }),
     ],
   });
@@ -70,7 +69,6 @@ export function createTRPCClient() {
         }),
         false: httpBatchLink({
           url: httpUrl,
-          credentials: 'include',
         }),
       }),
     ],

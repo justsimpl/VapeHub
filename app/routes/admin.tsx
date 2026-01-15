@@ -1,5 +1,5 @@
 import type { MetaFunction } from 'react-router';
-import { Outlet, useNavigate } from 'react-router';
+import { Outlet, useNavigate, useLocation } from 'react-router';
 import type { Route } from './+types/admin';
 import { callTrpc } from '~/utils/trpc.server';
 import { redirect } from 'react-router';
@@ -30,7 +30,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 export default function AdminLayout({ loaderData }: Route.ComponentProps) {
   const navigate = useNavigate();
-  const currentPath = window.location.pathname;
+  const location = useLocation();
+  const currentPath = location.pathname;
 
   const navItems = [
     {
