@@ -13,6 +13,7 @@ import { adminRouter } from './routers/admin.router';
 import { addressRouter } from './routers/address.router';
 import { paymentRouter } from './routers/payment.router';
 import { integrationsRouter } from './routers/integrations.router';
+import { deliveryPartnerRouter } from './routers/delivery-partner.router';
 
 // Define the root router that combines all your sub-routers
 export const appRouter = router({
@@ -30,6 +31,7 @@ export const appRouter = router({
   address: addressRouter,
   payment: paymentRouter,
   integrations: integrationsRouter,
+  deliveryPartner: deliveryPartnerRouter,
 });
 
 // Export type definition of the API

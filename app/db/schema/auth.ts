@@ -8,13 +8,6 @@ export const users = pgTable('users', {
   firstName: varchar('first_name', { length: 100 }),
   lastName: varchar('last_name', { length: 100 }),
   imageUrl: text('image_url'),
-  emailVerified: timestamp('email_verified'),
-  emailVerificationToken: varchar('email_verification_token', { length: 255 }),
-  emailVerificationExpiry: timestamp('email_verification_expiry'),
-  passwordResetToken: varchar('password_reset_token', { length: 255 }),
-  passwordResetExpiry: timestamp('password_reset_expiry'),
-  ageVerified: timestamp('age_verified'),
-  role: varchar('role', { length: 50 }).notNull().default('customer'), // 'customer', 'admin', 'delivery_partner'
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow()
 });
@@ -51,4 +44,4 @@ export type OAuthAccount = typeof oauthAccounts.$inferSelect;
 export type NewOAuthAccount = typeof oauthAccounts.$inferInsert;
 
 // User without password hash (for client responses)
-export type SafeUser = Omit<User, 'passwordHash'> & { role: string };
+export type SafeUser = Omit<User, 'passwordHash'>;

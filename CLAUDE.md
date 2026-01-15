@@ -210,47 +210,6 @@ export default function MemorialsPage({ loaderData }: Route.ComponentProps) {
 
 ---
 
-## Design System & Aesthetic Guidelines
-
-### Brand Identity: VapeHub
-Premium vape e-commerce with a dark, modern aesthetic. Target audience: 21+ adults seeking quality vape products.
-
-### Color Palette
-- **Primary**: Deep Purple (#6B21A8 / purple-700) - Trust, premium quality
-- **Secondary**: Cyan (#06B6D4 / cyan-500) - Modern, tech-forward
-- **Accent**: Neon Pink (#EC4899 / pink-500) - Energy, call-to-action highlights
-- **Background**: Dark Slate (#0F172A / slate-900) - Sophisticated base
-- **Surface**: Slate (#1E293B / slate-800) - Cards, elevated surfaces
-- **Success**: Emerald (#10B981) | **Warning**: Amber (#F59E0B) | **Error**: Red (#EF4444)
-
-### Design Principles
-1. **Dark-first design**: All pages default to dark theme for premium feel
-2. **Glass-morphism**: Use `bg-white/5 backdrop-blur-xl border border-white/10` for cards
-3. **Neon accents**: Subtle glow effects on CTAs using `shadow-[0_0_20px_rgba(6,182,212,0.3)]`
-4. **Gradient heroes**: Use `bg-gradient-to-br from-purple-900/50 via-slate-900 to-cyan-900/30`
-5. **Age-gate awareness**: Prominent 21+ notices, compliance messaging in footers
-
-### Typography
-- **Headings**: font-bold, tracking-tight
-- **Body**: text-slate-300 for readable contrast on dark
-- **Small/Muted**: text-slate-400 or text-slate-500
-
-### Component Patterns
-- **Buttons Primary**: `bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500`
-- **Buttons Secondary**: `bg-white/10 hover:bg-white/20 border border-white/20`
-- **Cards**: `bg-slate-800/50 backdrop-blur border border-slate-700/50 rounded-xl`
-- **Inputs**: `bg-slate-800 border-slate-700 focus:border-cyan-500 focus:ring-cyan-500/20`
-
-### CSS Variable Naming
-All theme colors use HSL format in CSS variables for flexibility:
-```css
---vape-primary: 271 81% 40%;      /* Purple */
---vape-secondary: 187 94% 43%;    /* Cyan */
---vape-accent: 330 81% 60%;       /* Pink */
-```
-
----
-
 ## 🔧 Bug Investigation Protocol
 
 **When asked to "debug", "investigate", or "fix" an issue:**

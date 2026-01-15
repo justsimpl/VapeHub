@@ -189,6 +189,56 @@ export const seedProducts: NewProduct[] = [
 // These will be created with specific product IDs after initial product seeding
 export const seedProductVariants: NewProductVariant[] = [];
 
+// Delivery partner profile
+export const seedDeliveryPartners: Omit<schema.NewDeliveryPartner, 'userId' | 'id'>[] = [
+  {
+    status: 'active',
+    vehicleType: 'car',
+    licenseNumber: 'DL123456',
+    isAvailable: 1,
+    rating: '4.95',
+    totalDeliveries: 150,
+    totalEarnings: '2750.50',
+    bankAccountNumber: '****5678',
+    bankRoutingNumber: '021000021',
+    bankHolderName: 'Delivery Partner',
+  }
+];
+
+// Test order for delivery assignment
+export const seedTestOrder: schema.NewOrder[] = [
+  {
+    id: "750e8400-e29b-41d4-a716-446655440001",
+    userId: "550e8400-e29b-41d4-a716-446655440100", // Test user
+    status: 'pending',
+    fulfillmentType: 'delivery',
+    subtotal: '49.99',
+    tax: '4.50',
+    shippingCost: '5.00',
+    total: '59.49',
+  }
+];
+
+// Test delivery assignments for delivery partner
+export const seedPartnerDeliveryAssignments: schema.NewPartnerDeliveryAssignment[] = [
+  {
+    id: "650e8400-e29b-41d4-a716-446655440001",
+    partnerId: "550e8400-e29b-41d4-a716-446655440102", // Will be populated from delivery partner
+    orderId: "750e8400-e29b-41d4-a716-446655440001", // Test order ID
+    status: 'in_transit',
+    pickupLat: 32.7767,
+    pickupLng: -96.7970,
+    pickupAddress: '123 Vape Shop Lane, Dallas, TX 75201',
+    dropoffLat: 32.7890,
+    dropoffLng: -96.7856,
+    dropoffAddress: '456 Customer Avenue, Dallas, TX 75205',
+    estimatedDistance: 3.2,
+    estimatedDuration: 15,
+    estimatedEarnings: 8.50,
+    notes: 'Test delivery for map verification',
+  }
+];
+
 // Sample todos for testing
 export const seedTodos: NewTodo[] = [
   {
@@ -210,12 +260,22 @@ export const seedTodos: NewTodo[] = [
 
 // Test user for development/testing
 // Login with: test@test.com / test123
+// Delivery partner login: delivery@test.com / test123
 export const seedUsers: Omit<NewUser, 'passwordHash'>[] = [
   {
     id: "550e8400-e29b-41d4-a716-446655440100",
     email: "test@test.com",
     firstName: "Test",
     lastName: "User",
+    emailVerified: new Date(), // Pre-verify for testing
+    ageVerified: new Date(), // Pre-verify for testing
+  },
+  {
+    id: "550e8400-e29b-41d4-a716-446655440101",
+    email: "delivery@test.com",
+    firstName: "Delivery",
+    lastName: "Partner",
+    role: "delivery_partner",
     emailVerified: new Date(), // Pre-verify for testing
     ageVerified: new Date(), // Pre-verify for testing
   }
@@ -269,15 +329,39 @@ export async function seedDatabase() {
   try {
     console.log('Seeding database...');
     
-    // Seed test user first (needs password hashing)
-    console.log('Seeding test user...');
+    // Seed test users first (needs password hashing)
+    console.log('Seeding test users...');
     const passwordHash = await bcrypt.hash(TEST_USER_PASSWORD, 10);
     const usersWithHash: NewUser[] = seedUsers.map(user => ({
       ...user,
       passwordHash,
     }));
     await db.insert(schema.users).values(usersWithHash).onConflictDoNothing();
-    console.log('✓ Test user seeded (test@test.com / test123)');
+    console.log('✓ Test users seeded (test@test.com / test123, delivery@test.com / test123)');
+
+    // Seed test order for delivery
+    console.log('Seeding test order for delivery...');
+    await db.insert(schema.orders).values(seedTestOrder).onConflictDoNothing();
+    console.log('✓ Test order seeded');
+
+    // Seed delivery partner profile
+    console.log('Seeding delivery partner profile...');
+    const deliveryPartnerData = seedDeliveryPartners.map(dp => ({
+      ...dp,
+      userId: "550e8400-e29b-41d4-a716-446655440101", // Delivery partner user ID
+      id: "550e8400-e29b-41d4-a716-446655440102",
+    }));
+    await db.insert(schema.deliveryPartners).values(deliveryPartnerData).onConflictDoNothing();
+    console.log('✓ Delivery partner profile seeded');
+
+    // Seed test delivery assignments
+    console.log('Seeding delivery assignments...');
+    const deliveryAssignmentData = seedPartnerDeliveryAssignments.map(da => ({
+      ...da,
+      partnerId: "550e8400-e29b-41d4-a716-446655440102", // Use the delivery partner we just created
+    }));
+    await db.insert(schema.partnerDeliveryAssignments).values(deliveryAssignmentData).onConflictDoNothing();
+    console.log('✓ Delivery assignments seeded');
     
     // Generic seeding - automatically handles any tables defined in seedData
     const seedPromises = Object.entries(seedData).map(async ([tableName, data]) => {
