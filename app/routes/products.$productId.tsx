@@ -38,6 +38,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       caller.product.getRelatedProducts({ productId: params.productId, limit: 6 })
     ]);
 
+    // Track product view (fire and forget, don't block page load)
+    try {
+      await caller.dashboard.trackProductView({ productId: params.productId });
+    } catch (e) {
+      // Silently fail - view tracking shouldn't block page load
+      console.debug('Failed to track product view:', e);
+    }
+
     return {
       product: productResult.product,
       variants: variantsResult.variants,
