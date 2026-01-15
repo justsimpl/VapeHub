@@ -12,6 +12,8 @@ import { QuantitySelector } from "~/components/product/QuantitySelector";
 import { StockStatus } from "~/components/product/StockStatus";
 import { NotifyMeForm } from "~/components/product/NotifyMeForm";
 import { RelatedProducts } from "~/components/product/RelatedProducts";
+import { CartIcon } from "~/components/cart/CartIcon";
+import { useCart } from "~/utils/cart";
 import type { ProductVariant } from "~/db/schema";
 
 export const meta: MetaFunction<typeof loader> = ({ data }: any) => {
@@ -50,6 +52,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
   const product = loaderData.product;
   const variants = loaderData.variants as ProductVariant[];
   const relatedProducts = loaderData.relatedProducts;
+  const cart = useCart();
 
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(
     variants.length > 0 ? variants[0] : null
@@ -62,23 +65,20 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
   const finalPrice = (basePrice + variantModifier).toFixed(2);
   const originalPrice = product.isOnSale ? parseFloat(product.price) : null;
 
-  // Get stock from variant or fallback to product
-  const stockInventory = selectedVariant ? selectedVariant.inventory : product.inventory;
-  const isOutOfStock = stockInventory === 0;
-  const canAddToCart = !isOutOfStock && selectedVariant !== null;
-
   // For e-liquids, force variant selection
   const requiresVariant = variants.length > 0;
   const variantNotSelected = requiresVariant && !selectedVariant;
 
-  const handleAddToCart = () => {
+  // Get stock from variant or fallback to product
+  const stockInventory = selectedVariant ? selectedVariant.inventory : product.inventory;
+  const isOutOfStock = stockInventory === 0;
+  // Can add to cart if: not out of stock AND (no variants required OR variant is selected)
+  const canAddToCart = !isOutOfStock && (!requiresVariant || selectedVariant !== null);
+
+  const handleAddToCart = async () => {
     if (!canAddToCart) return;
-    // TODO: Implement add to cart functionality
-    console.log('Add to cart:', {
-      productId: product.id,
-      variantId: selectedVariant?.id,
-      quantity
-    });
+    await cart.addToCart(product.id, selectedVariant?.id, quantity);
+    setQuantity(1);
   };
 
   return (
@@ -94,12 +94,15 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
               <span className="text-xl font-bold">VapeHub</span>
             </Link>
 
-            <Link to="/products">
-              <Button variant="ghost" size="sm">
-                <ChevronLeft className="w-4 h-4 mr-2" />
-                Back to Products
-              </Button>
-            </Link>
+            <div className="flex items-center gap-3">
+              <CartIcon />
+              <Link to="/products">
+                <Button variant="ghost" size="sm">
+                  <ChevronLeft className="w-4 h-4 mr-2" />
+                  Back to Products
+                </Button>
+              </Link>
+            </div>
           </div>
         </div>
       </header>

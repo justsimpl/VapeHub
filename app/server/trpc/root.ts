@@ -3,6 +3,7 @@ import { todoRouter } from './routers/todo.router';
 import { productRouter } from './routers/product.router';
 import { chatRouter } from './routers/chat.router';
 import { authRouter } from './routers/auth.router';
+import { cartRouter } from './routers/cart.router';
 
 // Define the root router that combines all your sub-routers
 export const appRouter = router({
@@ -10,6 +11,7 @@ export const appRouter = router({
   product: productRouter,
   chat: chatRouter,
   auth: authRouter,
+  cart: cartRouter,
 });
 
 // Export type definition of the API

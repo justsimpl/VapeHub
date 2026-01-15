@@ -35,7 +35,7 @@ async function wipeDatabase() {
 }
 
 // Run if this file is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (require.main === module) {
   wipeDatabase().then(() => {
     console.log('Wipe completed');
     process.exit(0);

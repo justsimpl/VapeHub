@@ -2,4 +2,8 @@
 export * from './todos';
 export * from './products';
 export * from './chat';
-export * from './auth'; 
+export * from './auth';
+export * from './product-variants';
+export * from './stock-notifications';
+export * from './cart';
+export { categories, type Category, type NewCategory } from './products'; 
