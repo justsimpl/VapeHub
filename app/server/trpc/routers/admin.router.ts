@@ -12,6 +12,8 @@ import {
 } from '../../../db/schema';
 import { eq, and, desc, gte, lte, ilike, or, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
+import { parseProductsCSV, type ParsedProduct } from '../../csv-parser.server';
+import { extractPublicIdFromUrl, deleteMultipleImages } from '../../cloudinary.server';
 
 function ensureAdmin(ctx: any) {
   if (!ctx.user?.id) {
@@ -432,5 +434,376 @@ export const adminRouter = router({
         totalUsers,
         growthTrend: totalUsers > 0 ? ((newUsersThisMonth / totalUsers) * 100).toFixed(1) : '0',
       };
+    }),
+
+  // Get all products with filtering
+  getAllProducts: procedure
+    .input(
+      z.object({
+        page: z.number().min(1).default(1),
+        limit: z.number().min(1).max(100).default(10),
+        search: z.string().optional(),
+        category: z.string().optional(),
+        brand: z.string().optional(),
+        promotion: z.enum(['featured', 'onSale', 'newArrival', 'outOfStock']).optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+
+      // Search filter
+      if (input.search) {
+        const searchTerm = `%${input.search}%`;
+        filters.push(ilike(products.name, searchTerm));
+      }
+
+      // Category filter
+      if (input.category) {
+        filters.push(eq(products.category, input.category));
+      }
+
+      // Brand filter
+      if (input.brand) {
+        filters.push(eq(products.brand, input.brand));
+      }
+
+      // Promotion filters
+      if (input.promotion === 'featured') {
+        filters.push(eq(products.isFeatured, true));
+      } else if (input.promotion === 'onSale') {
+        filters.push(eq(products.isOnSale, true));
+      } else if (input.promotion === 'newArrival') {
+        filters.push(eq(products.isNewArrival, true));
+      } else if (input.promotion === 'outOfStock') {
+        filters.push(sql`${products.inventory} <= 0`);
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      // Get total count
+      const countResult = await ctx.db.select().from(products).where(whereClause);
+      const total = countResult.length;
+
+      // Apply pagination
+      const offset = (input.page - 1) * input.limit;
+      const productList = await ctx.db
+        .select()
+        .from(products)
+        .where(whereClause)
+        .orderBy(desc(products.createdAt))
+        .limit(input.limit)
+        .offset(offset);
+
+      return {
+        products: productList.map((p) => ({
+          ...p,
+          price: parseFloat(p.price.toString()),
+          salePrice: p.salePrice ? parseFloat(p.salePrice.toString()) : null,
+        })),
+        total,
+        page: input.page,
+        limit: input.limit,
+        totalPages: Math.ceil(total / input.limit),
+      };
+    }),
+
+  // Get single product
+  getProduct: procedure
+    .input(z.object({ productId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const product = await ctx.db
+        .select()
+        .from(products)
+        .where(eq(products.id, input.productId))
+        .limit(1);
+
+      if (product.length === 0) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Product not found' });
+      }
+
+      return {
+        ...product[0],
+        price: parseFloat(product[0].price.toString()),
+        salePrice: product[0].salePrice ? parseFloat(product[0].salePrice.toString()) : null,
+      };
+    }),
+
+  // Delete product
+  deleteProduct: procedure
+    .input(z.object({ productId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      // Get product to find images
+      const product = await ctx.db
+        .select()
+        .from(products)
+        .where(eq(products.id, input.productId))
+        .limit(1);
+
+      if (product.length === 0) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Product not found' });
+      }
+
+      // Delete images from Cloudinary
+      const imagesToDelete = [];
+      if (product[0].thumbnailUrl) {
+        const publicId = extractPublicIdFromUrl(product[0].thumbnailUrl);
+        if (publicId) imagesToDelete.push(publicId);
+      }
+      if (product[0].imageUrls && Array.isArray(product[0].imageUrls)) {
+        product[0].imageUrls.forEach((url: string) => {
+          const publicId = extractPublicIdFromUrl(url);
+          if (publicId) imagesToDelete.push(publicId);
+        });
+      }
+
+      if (imagesToDelete.length > 0) {
+        try {
+          await deleteMultipleImages(imagesToDelete);
+        } catch (error) {
+          console.error('Error deleting images:', error);
+          // Continue with deletion even if image deletion fails
+        }
+      }
+
+      // Delete product
+      await ctx.db.delete(products).where(eq(products.id, input.productId));
+
+      // Log activity
+      await ctx.db.insert(activityLogs).values({
+        userId: ctx.user?.id,
+        action: 'product_deleted',
+        entityType: 'product',
+        entityId: input.productId,
+        metadata: { productName: product[0].name },
+      });
+
+      return { success: true };
+    }),
+
+  // Bulk import products
+  bulkImportProducts: procedure
+    .input(
+      z.object({
+        csvData: z.string(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      // Parse CSV
+      const parseResult = await parseProductsCSV(Buffer.from(input.csvData));
+
+      if (parseResult.errorCount > 0) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `CSV has ${parseResult.errorCount} errors. Please fix and try again.`,
+        });
+      }
+
+      const insertedIds: string[] = [];
+
+      // Insert all products
+      for (const productData of parseResult.products) {
+        const inserted = await ctx.db
+          .insert(products)
+          .values({
+            name: productData.name,
+            price: productData.price.toString(),
+            salePrice: productData.salePrice?.toString(),
+            category: productData.category,
+            brand: productData.brand,
+            inventory: productData.inventory,
+            thumbnailUrl: productData.thumbnailUrl,
+            description: productData.description,
+            isFeatured: productData.isFeatured,
+            isOnSale: productData.isOnSale,
+            isNewArrival: productData.isNewArrival,
+          })
+          .returning({ id: products.id });
+
+        if (inserted.length > 0) {
+          insertedIds.push(inserted[0].id);
+        }
+      }
+
+      // Log activity
+      await ctx.db.insert(activityLogs).values({
+        userId: ctx.user?.id,
+        action: 'product_bulk_imported',
+        entityType: 'product',
+        metadata: { count: insertedIds.length },
+      });
+
+      return {
+        success: true,
+        importedCount: insertedIds.length,
+        parseResult,
+      };
+    }),
+
+  // Update product images
+  updateProductImages: procedure
+    .input(
+      z.object({
+        productId: z.string().uuid(),
+        imageUrls: z.array(z.string()),
+        thumbnailUrl: z.string(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      // Get product
+      const product = await ctx.db
+        .select()
+        .from(products)
+        .where(eq(products.id, input.productId))
+        .limit(1);
+
+      if (product.length === 0) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Product not found' });
+      }
+
+      // Update product
+      await ctx.db
+        .update(products)
+        .set({
+          imageUrls: input.imageUrls,
+          thumbnailUrl: input.thumbnailUrl,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, input.productId));
+
+      // Log activity
+      await ctx.db.insert(activityLogs).values({
+        userId: ctx.user?.id,
+        action: 'product_updated',
+        entityType: 'product',
+        entityId: input.productId,
+        metadata: { field: 'images', imageCount: input.imageUrls.length },
+      });
+
+      return { success: true };
+    }),
+
+  // Set product promotions
+  setProductPromotions: procedure
+    .input(
+      z.object({
+        productId: z.string().uuid(),
+        isFeatured: z.boolean().optional(),
+        isOnSale: z.boolean().optional(),
+        salePrice: z.number().optional(),
+        isNewArrival: z.boolean().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      // Get product
+      const product = await ctx.db
+        .select()
+        .from(products)
+        .where(eq(products.id, input.productId))
+        .limit(1);
+
+      if (product.length === 0) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Product not found' });
+      }
+
+      const updateData: any = {
+        updatedAt: new Date(),
+      };
+
+      if (input.isFeatured !== undefined) {
+        updateData.isFeatured = input.isFeatured;
+      }
+      if (input.isOnSale !== undefined) {
+        updateData.isOnSale = input.isOnSale;
+      }
+      if (input.salePrice !== undefined && input.isOnSale) {
+        updateData.salePrice = input.salePrice.toString();
+      }
+      if (input.isNewArrival !== undefined) {
+        updateData.isNewArrival = input.isNewArrival;
+      }
+
+      // Update product
+      await ctx.db.update(products).set(updateData).where(eq(products.id, input.productId));
+
+      // Log activity
+      await ctx.db.insert(activityLogs).values({
+        userId: ctx.user?.id,
+        action: 'product_updated',
+        entityType: 'product',
+        entityId: input.productId,
+        metadata: {
+          field: 'promotions',
+          changes: {
+            isFeatured: input.isFeatured,
+            isOnSale: input.isOnSale,
+            isNewArrival: input.isNewArrival,
+          },
+        },
+      });
+
+      return { success: true };
+    }),
+
+  // Bulk update promotions
+  bulkUpdatePromotions: procedure
+    .input(
+      z.object({
+        productIds: z.array(z.string().uuid()),
+        isFeatured: z.boolean().optional(),
+        isOnSale: z.boolean().optional(),
+        isNewArrival: z.boolean().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const updateData: any = {
+        updatedAt: new Date(),
+      };
+
+      if (input.isFeatured !== undefined) {
+        updateData.isFeatured = input.isFeatured;
+      }
+      if (input.isOnSale !== undefined) {
+        updateData.isOnSale = input.isOnSale;
+      }
+      if (input.isNewArrival !== undefined) {
+        updateData.isNewArrival = input.isNewArrival;
+      }
+
+      // Update all products
+      for (const productId of input.productIds) {
+        await ctx.db.update(products).set(updateData).where(eq(products.id, productId));
+      }
+
+      // Log activity
+      await ctx.db.insert(activityLogs).values({
+        userId: ctx.user?.id,
+        action: 'product_bulk_updated',
+        entityType: 'product',
+        metadata: {
+          field: 'promotions',
+          productCount: input.productIds.length,
+          changes: {
+            isFeatured: input.isFeatured,
+            isOnSale: input.isOnSale,
+            isNewArrival: input.isNewArrival,
+          },
+        },
+      });
+
+      return { success: true, updatedCount: input.productIds.length };
     }),
 });
