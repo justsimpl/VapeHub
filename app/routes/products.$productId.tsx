@@ -6,6 +6,13 @@ import { ChevronLeft, ShoppingCart, Zap } from "lucide-react";
 import type { Route } from "./+types/products.$productId";
 import { callTrpc } from "~/utils/trpc.server";
 import { redirect } from "react-router";
+import { useState } from "react";
+import { VariantSelector } from "~/components/product/VariantSelector";
+import { QuantitySelector } from "~/components/product/QuantitySelector";
+import { StockStatus } from "~/components/product/StockStatus";
+import { NotifyMeForm } from "~/components/product/NotifyMeForm";
+import { RelatedProducts } from "~/components/product/RelatedProducts";
+import type { ProductVariant } from "~/db/schema";
 
 export const meta: MetaFunction<typeof loader> = ({ data }: any) => {
   const product = (data as any)?.product;
@@ -23,8 +30,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const caller = await callTrpc(request);
 
   try {
-    const result = await caller.product.getProductCardProps({ productId: params.productId });
-    return { product: result.product };
+    const [productResult, variantsResult, relatedResult] = await Promise.all([
+      caller.product.getProductCardProps({ productId: params.productId }),
+      caller.product.getProductVariants({ productId: params.productId }),
+      caller.product.getRelatedProducts({ productId: params.productId, limit: 6 })
+    ]);
+
+    return {
+      product: productResult.product,
+      variants: variantsResult.variants,
+      relatedProducts: relatedResult.products
+    };
   } catch (error) {
     return redirect("/products");
   }
@@ -32,8 +48,38 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
   const product = loaderData.product;
-  const displayPrice = product.isOnSale && product.salePrice ? product.salePrice : product.price;
-  const originalPrice = product.isOnSale ? product.price : null;
+  const variants = loaderData.variants as ProductVariant[];
+  const relatedProducts = loaderData.relatedProducts;
+
+  const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(
+    variants.length > 0 ? variants[0] : null
+  );
+  const [quantity, setQuantity] = useState(1);
+
+  // Calculate display price
+  const basePrice = product.isOnSale && product.salePrice ? parseFloat(product.salePrice) : parseFloat(product.price);
+  const variantModifier = selectedVariant ? parseFloat(selectedVariant.priceModifier || '0') : 0;
+  const finalPrice = (basePrice + variantModifier).toFixed(2);
+  const originalPrice = product.isOnSale ? parseFloat(product.price) : null;
+
+  // Get stock from variant or fallback to product
+  const stockInventory = selectedVariant ? selectedVariant.inventory : product.inventory;
+  const isOutOfStock = stockInventory === 0;
+  const canAddToCart = !isOutOfStock && selectedVariant !== null;
+
+  // For e-liquids, force variant selection
+  const requiresVariant = variants.length > 0;
+  const variantNotSelected = requiresVariant && !selectedVariant;
+
+  const handleAddToCart = () => {
+    if (!canAddToCart) return;
+    // TODO: Implement add to cart functionality
+    console.log('Add to cart:', {
+      productId: product.id,
+      variantId: selectedVariant?.id,
+      quantity
+    });
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -77,7 +123,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
                 {product.isNewArrival && (
                   <Badge className="bg-cyan-500/90 text-white border-0">New</Badge>
                 )}
-                {product.inventory === 0 && (
+                {product.inventory === 0 && !selectedVariant && (
+                  <Badge className="bg-slate-500/90 text-white border-0">Out of Stock</Badge>
+                )}
+                {isOutOfStock && selectedVariant && (
                   <Badge className="bg-slate-500/90 text-white border-0">Out of Stock</Badge>
                 )}
               </div>
@@ -91,10 +140,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 
               {/* Price */}
               <div className="flex items-center gap-3 mb-6">
-                <span className="text-4xl font-bold text-cyan-400">${displayPrice}</span>
-                {originalPrice && originalPrice !== displayPrice && (
+                <span className="text-4xl font-bold text-cyan-400">${finalPrice}</span>
+                {originalPrice && originalPrice !== parseFloat(finalPrice) && (
                   <span className="text-2xl text-muted-foreground line-through">
-                    ${originalPrice}
+                    ${originalPrice.toFixed(2)}
                   </span>
                 )}
               </div>
@@ -121,30 +170,66 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
                 </div>
               )}
 
-              {/* Stock Status */}
-              {product.inventory > 0 ? (
-                <div className="mb-6">
-                  <p className="text-emerald-400">
-                    ✓ In stock ({product.inventory} available)
-                  </p>
+              {/* Variant Selection */}
+              {variants.length > 0 && (
+                <div className="mb-8 p-6 bg-slate-800/30 border border-slate-700/50 rounded-lg">
+                  <VariantSelector
+                    variants={variants}
+                    selectedVariant={selectedVariant}
+                    onVariantChange={setSelectedVariant}
+                    priceBase={product.price}
+                  />
                 </div>
-              ) : (
-                <div className="mb-6">
-                  <p className="text-red-400">Currently out of stock</p>
+              )}
+
+              {/* Stock Status */}
+              <div className="mb-8">
+                <StockStatus inventory={stockInventory} showQuantity={true} />
+              </div>
+
+              {/* Out of Stock Notify Form */}
+              {isOutOfStock && selectedVariant && (
+                <div className="mb-8">
+                  <NotifyMeForm productId={product.id} variantId={selectedVariant?.id} />
                 </div>
               )}
             </div>
 
             {/* Action Buttons */}
             <div className="space-y-3">
-              <Button
-                size="lg"
-                className="w-full bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500"
-                disabled={product.inventory === 0}
-              >
-                <ShoppingCart className="w-5 h-5 mr-2" />
-                Add to Cart
-              </Button>
+              {!isOutOfStock ? (
+                <>
+                  {/* Quantity Selector */}
+                  <div className="mb-4">
+                    <QuantitySelector
+                      quantity={quantity}
+                      onQuantityChange={setQuantity}
+                      max={stockInventory}
+                      disabled={variantNotSelected}
+                    />
+                  </div>
+
+                  <Button
+                    size="lg"
+                    className="w-full bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500"
+                    disabled={variantNotSelected || !canAddToCart}
+                    onClick={handleAddToCart}
+                  >
+                    <ShoppingCart className="w-5 h-5 mr-2" />
+                    {variantNotSelected ? 'Select an option' : 'Add to Cart'}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="w-full border-slate-600 text-slate-400 cursor-not-allowed"
+                  disabled
+                >
+                  Out of Stock
+                </Button>
+              )}
+
               <Link to="/products" className="block">
                 <Button size="lg" variant="outline" className="w-full border-white/20 hover:bg-white/10">
                   Continue Shopping
@@ -155,12 +240,11 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
         </div>
 
         {/* Related Products Section */}
-        <div className="mt-16">
-          <h2 className="text-2xl font-bold mb-8">Similar Products</h2>
-          <div className="text-center text-muted-foreground">
-            <p>Related products will be shown here</p>
+        {relatedProducts && relatedProducts.length > 0 && (
+          <div className="mt-16">
+            <RelatedProducts products={relatedProducts} />
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

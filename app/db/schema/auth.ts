@@ -8,6 +8,10 @@ export const users = pgTable('users', {
   firstName: varchar('first_name', { length: 100 }),
   lastName: varchar('last_name', { length: 100 }),
   imageUrl: text('image_url'),
+  emailVerified: timestamp('email_verified'),
+  emailVerificationToken: varchar('email_verification_token', { length: 255 }),
+  emailVerificationExpiry: timestamp('email_verification_expiry'),
+  ageVerified: timestamp('age_verified'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow()
 });
