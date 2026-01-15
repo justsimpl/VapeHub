@@ -74,7 +74,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     // Clear OAuth cookies and set session
     const clearCookies = clearOAuthCookies();
 
-    return redirect('/dashboard', {
+    // Redirect to age verification (OAuth providers verify email automatically)
+    return redirect('/age-verify', {
       headers: [
         ['Set-Cookie', sessionCookie],
         ...clearCookies.map(c => ['Set-Cookie', c] as [string, string]),

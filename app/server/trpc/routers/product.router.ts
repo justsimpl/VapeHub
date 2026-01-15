@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { router, procedure } from '../trpc';
-import { products, categories } from '../../../db/schema';
-import { eq, or } from 'drizzle-orm';
+import { products } from '../../../db/schema';
+import { eq } from 'drizzle-orm';
 
 // Zod schemas for validation
 const productIdSchema = z.object({
@@ -10,10 +10,6 @@ const productIdSchema = z.object({
 
 const trackARViewSchema = z.object({
   productId: z.string().uuid()
-});
-
-const categoryFilterSchema = z.object({
-  slug: z.string()
 });
 
 export const productRouter = router({
@@ -96,38 +92,8 @@ export const productRouter = router({
     .input(trackARViewSchema)
     .mutation(async ({ ctx, input }) => {
       console.log('AR instructions dismissed for product:', input.productId);
-
+      
       // Could save user preference to not show instructions again
       return { success: true };
-    }),
-
-  // Get featured, on-sale, and new arrival products
-  getFeaturedProducts: procedure
-    .query(async ({ ctx }) => {
-      const featuredProducts = await ctx.db.select()
-        .from(products)
-        .where(or(
-          eq(products.isFeatured, true),
-          eq(products.isOnSale, true),
-          eq(products.isNewArrival, true)
-        ));
-      return { products: featuredProducts };
-    }),
-
-  // Get all categories
-  getCategories: procedure
-    .query(async ({ ctx }) => {
-      const allCategories = await ctx.db.select().from(categories);
-      return { categories: allCategories };
-    }),
-
-  // Get products by category slug
-  getProductsByCategory: procedure
-    .input(categoryFilterSchema)
-    .query(async ({ ctx, input }) => {
-      const categoryProducts = await ctx.db.select()
-        .from(products)
-        .where(eq(products.category, input.slug));
-      return { products: categoryProducts };
     }),
 }); 

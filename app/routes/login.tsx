@@ -36,8 +36,18 @@ export async function action({ request }: Route.ActionArgs) {
     const caller = await callTrpc(request);
     const result = await caller.auth.login({ email, password });
 
-    // Redirect to dashboard with session cookie
-    return redirect('/dashboard', {
+    // Check verification status
+    const { emailVerified, ageVerified } = await caller.auth.getVerificationStatus();
+
+    // Determine redirect based on verification status
+    let redirectPath = '/dashboard';
+    if (!emailVerified) {
+      redirectPath = '/verify-email';
+    } else if (!ageVerified) {
+      redirectPath = '/age-verify';
+    }
+
+    return redirect(redirectPath, {
       headers: {
         'Set-Cookie': result.sessionCookie,
       },
