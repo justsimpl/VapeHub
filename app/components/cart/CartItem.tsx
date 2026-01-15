@@ -8,9 +8,10 @@ import { RemoveItemDialog } from './RemoveItemDialog';
 
 interface CartItemProps {
   item: CartItemType;
+  readOnly?: boolean;
 }
 
-export function CartItem({ item }: CartItemProps) {
+export function CartItem({ item, readOnly = false }: CartItemProps) {
   const cart = useCart();
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
 
@@ -90,13 +91,20 @@ export function CartItem({ item }: CartItemProps) {
 
         {/* Actions Column */}
         <div className="flex flex-col items-end justify-between">
-          {/* Quantity Selector */}
-          <QuantitySelector
-            quantity={item.quantity}
-            onQuantityChange={handleQuantityChange}
-            max={stockInventory}
-            disabled={isOutOfStock}
-          />
+          {/* Quantity Display/Selector */}
+          {readOnly ? (
+            <div className="text-right">
+              <div className="text-sm text-slate-400">Qty</div>
+              <div className="text-lg font-semibold">{item.quantity}</div>
+            </div>
+          ) : (
+            <QuantitySelector
+              quantity={item.quantity}
+              onQuantityChange={handleQuantityChange}
+              max={stockInventory}
+              disabled={isOutOfStock}
+            />
+          )}
 
           {/* Total Price */}
           <div className="text-right mb-3">
@@ -105,27 +113,29 @@ export function CartItem({ item }: CartItemProps) {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-slate-600 hover:bg-slate-800/50"
-              onClick={handleSaveForLater}
-              title="Save for later"
-            >
-              <Save className="w-4 h-4" />
-            </Button>
+          {!readOnly && (
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-slate-600 hover:bg-slate-800/50"
+                onClick={handleSaveForLater}
+                title="Save for later"
+              >
+                <Save className="w-4 h-4" />
+              </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-red-600/50 hover:bg-red-600/10 text-red-400 hover:text-red-300"
-              onClick={handleRemoveClick}
-              title="Remove item"
-            >
-              <Trash2 className="w-4 h-4" />
-            </Button>
-          </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-red-600/50 hover:bg-red-600/10 text-red-400 hover:text-red-300"
+                onClick={handleRemoveClick}
+                title="Remove item"
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 

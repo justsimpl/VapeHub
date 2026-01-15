@@ -3,6 +3,7 @@ import { Badge } from "~/components/ui/badge";
 import { type Product } from "~/db/schema";
 import { ShoppingCart } from "lucide-react";
 import { useState } from "react";
+import { useCart } from "~/utils/cart";
 
 interface ProductCardProps {
   product: Product;
@@ -10,6 +11,7 @@ interface ProductCardProps {
 
 export function ProductCard({ product }: ProductCardProps) {
   const [imageError, setImageError] = useState(false);
+  const { addToCart } = useCart();
 
   const displayPrice = product.isOnSale && product.salePrice ? product.salePrice : product.price;
   const originalPrice = product.isOnSale ? product.price : null;
@@ -73,6 +75,11 @@ export function ProductCard({ product }: ProductCardProps) {
 
           {/* Add to Cart Button */}
           <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              addToCart(product.id);
+            }}
             className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-purple-600/20 to-cyan-600/20 hover:from-purple-600/40 hover:to-cyan-600/40 border border-purple-500/30 hover:border-cyan-500/50 text-sm font-medium transition-all duration-300 flex items-center justify-center gap-2 group-hover:shadow-md group-hover:shadow-cyan-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={product.inventory === 0}
           >

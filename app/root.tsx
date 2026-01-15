@@ -14,7 +14,6 @@ import {
   import { Watermark } from "./watermark";
   import { TooltipProvider } from "./components/ui/tooltip";
   import { AuthProvider } from "./utils/auth";
-  import { CartProvider } from "./utils/cart";
   import { ErrorBoundary } from "./components/ErrorBoundary";
   
   export const links: LinksFunction = () => [
@@ -75,9 +74,7 @@ import {
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
               <TooltipProvider>
-                <CartProvider>
-                  <Outlet />
-                </CartProvider>
+                <Outlet />
               </TooltipProvider>
             </AuthProvider>
           </QueryClientProvider>
