@@ -7,6 +7,7 @@ import {
   timestamp,
   text,
   jsonb,
+  doublePrecision,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth';
 import { products } from './products';
@@ -89,6 +90,48 @@ export const orderItems = pgTable('order_items', {
   createdAt: timestamp('created_at').notNull().defaultNow()
 });
 
+// Shipments table - tracks shipment information for orders
+export const shipments = pgTable('shipments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  carrier: varchar('carrier', { length: 50 }), // 'USPS', 'UPS', 'FedEx', 'local'
+  trackingNumber: varchar('tracking_number', { length: 100 }),
+  trackingUrl: text('tracking_url'),
+  status: varchar('status', { length: 50 }).notNull().default('pending'), // 'pending', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'failed'
+  shippedAt: timestamp('shipped_at'),
+  deliveredAt: timestamp('delivered_at'),
+  lastTrackingEvent: text('last_tracking_event'),
+  lastTrackingTime: timestamp('last_tracking_time'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow()
+});
+
+// Order Status History table - tracks status changes over time
+export const orderStatusHistory = pgTable('order_status_history', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  fromStatus: varchar('from_status', { length: 50 }),
+  toStatus: varchar('to_status', { length: 50 }).notNull(),
+  reason: text('reason'),
+  createdAt: timestamp('created_at').notNull().defaultNow()
+});
+
+// Delivery Tracking table - real-time tracking for local Dallas deliveries
+export const deliveryTracking = pgTable('delivery_tracking', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  driverName: varchar('driver_name', { length: 100 }),
+  driverPhone: varchar('driver_phone', { length: 20 }),
+  vehicleDescription: varchar('vehicle_description', { length: 255 }),
+  currentLat: doublePrecision('current_lat'),
+  currentLng: doublePrecision('current_lng'),
+  estimatedArrival: timestamp('estimated_arrival'),
+  status: varchar('status', { length: 50 }).notNull().default('pending'), // 'assigned', 'on_the_way', 'arrived', 'completed'
+  lastUpdated: timestamp('last_updated').notNull().defaultNow(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow()
+});
+
 // Types
 export type Address = typeof addresses.$inferSelect;
 export type NewAddress = typeof addresses.$inferInsert;
@@ -96,10 +139,19 @@ export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
 export type OrderItem = typeof orderItems.$inferSelect;
 export type NewOrderItem = typeof orderItems.$inferInsert;
+export type Shipment = typeof shipments.$inferSelect;
+export type NewShipment = typeof shipments.$inferInsert;
+export type OrderStatusHistoryRecord = typeof orderStatusHistory.$inferSelect;
+export type NewOrderStatusHistoryRecord = typeof orderStatusHistory.$inferInsert;
+export type DeliveryTracking = typeof deliveryTracking.$inferSelect;
+export type NewDeliveryTracking = typeof deliveryTracking.$inferInsert;
 
 // Type for order with items
 export interface OrderWithItems extends Order {
   items: OrderItem[];
+  shipment?: Shipment | null;
+  deliveryTracking?: DeliveryTracking | null;
+  statusHistory?: OrderStatusHistoryRecord[];
 }
 
 // Type for address form
