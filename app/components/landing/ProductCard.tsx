@@ -1,9 +1,10 @@
 import { Link } from "react-router";
 import { Badge } from "~/components/ui/badge";
 import { type Product } from "~/db/schema";
-import { ShoppingCart } from "lucide-react";
+import { ShoppingCart, Heart } from "lucide-react";
 import { useState } from "react";
 import { useCart } from "~/utils/cart";
+import { useWishlist } from "~/utils/wishlist";
 
 interface ProductCardProps {
   product: Product;
@@ -11,7 +12,9 @@ interface ProductCardProps {
 
 export function ProductCard({ product }: ProductCardProps) {
   const [imageError, setImageError] = useState(false);
+  const [isInWishlist, setIsInWishlist] = useState(false);
   const { addToCart } = useCart();
+  const { addToWishlist, removeFromWishlist } = useWishlist();
 
   const displayPrice = product.isOnSale && product.salePrice ? product.salePrice : product.price;
   const originalPrice = product.isOnSale ? product.price : null;
@@ -46,6 +49,30 @@ export function ProductCard({ product }: ProductCardProps) {
               </Badge>
             )}
           </div>
+
+          {/* Wishlist Button */}
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (isInWishlist) {
+                removeFromWishlist(product.id);
+                setIsInWishlist(false);
+              } else {
+                addToWishlist(product.id);
+                setIsInWishlist(true);
+              }
+            }}
+            className="absolute top-3 left-3 w-9 h-9 rounded-lg bg-black/50 hover:bg-pink-500 flex items-center justify-center transition-colors duration-200"
+          >
+            <Heart
+              className={`w-5 h-5 ${
+                isInWishlist
+                  ? 'fill-pink-500 text-pink-500'
+                  : 'text-white'
+              }`}
+            />
+          </button>
         </div>
 
         {/* Product Info */}

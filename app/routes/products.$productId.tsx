@@ -2,7 +2,7 @@ import type { MetaFunction } from "react-router";
 import { Link, useParams } from "react-router";
 import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
-import { ChevronLeft, ShoppingCart, Zap } from "lucide-react";
+import { ChevronLeft, ShoppingCart, Zap, Heart } from "lucide-react";
 import type { Route } from "./+types/products.$productId";
 import { callTrpc } from "~/utils/trpc.server";
 import { redirect } from "react-router";
@@ -14,6 +14,7 @@ import { NotifyMeForm } from "~/components/product/NotifyMeForm";
 import { RelatedProducts } from "~/components/product/RelatedProducts";
 import { CartIcon } from "~/components/cart/CartIcon";
 import { useCart } from "~/utils/cart";
+import { useWishlist } from "~/utils/wishlist";
 import type { ProductVariant } from "~/db/schema";
 
 export const meta: MetaFunction<typeof loader> = ({ data }: any) => {
@@ -61,11 +62,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
   const variants = loaderData.variants as ProductVariant[];
   const relatedProducts = loaderData.relatedProducts;
   const cart = useCart();
+  const wishlist = useWishlist();
 
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(
     variants.length > 0 ? variants[0] : null
   );
   const [quantity, setQuantity] = useState(1);
+  const [isInWishlist, setIsInWishlist] = useState(false);
 
   // Calculate display price
   const basePrice = product.isOnSale && product.salePrice ? parseFloat(product.salePrice) : parseFloat(product.price);
@@ -240,6 +243,23 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
                   Out of Stock
                 </Button>
               )}
+
+              <Button
+                size="lg"
+                variant={isInWishlist ? 'default' : 'outline'}
+                className={isInWishlist ? 'w-full border-pink-500/50' : 'w-full border-white/20 hover:bg-white/10'}
+                onClick={async () => {
+                  if (isInWishlist) {
+                    await wishlist.removeFromWishlist(product.id);
+                  } else {
+                    await wishlist.addToWishlist(product.id);
+                  }
+                  setIsInWishlist(!isInWishlist);
+                }}
+              >
+                <Heart className={`w-5 h-5 mr-2 ${isInWishlist ? 'fill-current' : ''}`} />
+                {isInWishlist ? 'Saved to Wishlist' : 'Add to Wishlist'}
+              </Button>
 
               <Link to="/products" className="block">
                 <Button size="lg" variant="outline" className="w-full border-white/20 hover:bg-white/10">

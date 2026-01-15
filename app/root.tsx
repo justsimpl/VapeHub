@@ -15,6 +15,7 @@ import {
   import { TooltipProvider } from "./components/ui/tooltip";
   import { AuthProvider } from "./utils/auth";
   import { CartProvider } from "./utils/cart";
+  import { WishlistProvider } from "./utils/wishlist";
   import { ErrorBoundary } from "./components/ErrorBoundary";
   
   export const links: LinksFunction = () => [
@@ -76,7 +77,9 @@ import {
             <AuthProvider>
               <TooltipProvider>
                 <CartProvider>
-                  <Outlet />
+                  <WishlistProvider>
+                    <Outlet />
+                  </WishlistProvider>
                 </CartProvider>
               </TooltipProvider>
             </AuthProvider>
