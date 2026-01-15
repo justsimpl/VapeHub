@@ -17,6 +17,7 @@ import {
   XCircle,
   DollarSign,
   TrendingUp,
+  Download,
 } from 'lucide-react';
 import {
   Table,
@@ -119,6 +120,7 @@ export default function AdminOrdersPage({ loaderData }: Route.ComponentProps) {
   );
   const [search, setSearch] = useState(loaderData.filters.search || '');
   const [searchInput, setSearchInput] = useState(loaderData.filters.search || '');
+  const [exporting, setExporting] = useState(false);
 
   const applyFilters = () => {
     const params = new URLSearchParams();
@@ -156,6 +158,55 @@ export default function AdminOrdersPage({ loaderData }: Route.ComponentProps) {
     setSearchInput('');
   };
 
+  const handleExportCSV = async () => {
+    setExporting(true);
+    try {
+      // Build query string for tRPC
+      const queryParams = new URLSearchParams();
+      const input = {
+        status: status ? [status] : undefined,
+        fulfillmentType: fulfillmentType ? [fulfillmentType] : undefined,
+      };
+      queryParams.set('input', JSON.stringify(input));
+
+      // Call the export API using tRPC query endpoint
+      const response = await fetch(`/api/trpc/admin.exportOrdersCSV?${queryParams.toString()}`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      if (!response.ok) throw new Error('Export failed');
+
+      const data = await response.json();
+      const csvData = data.result.data.csvData;
+
+      const csvContent = csvData.map(
+        (row: any) =>
+          `"${row.orderId}","${row.customerName}","${row.email}","${row.date}","${row.status}","${row.fulfillmentType}","${row.subtotal}","${row.tax}","${row.shippingCost}","${row.total}","${row.paymentMethod}","${row.trackingNumber}","${row.itemsCount}"`
+      );
+
+      const header =
+        '"Order ID","Customer Name","Email","Date","Status","Fulfillment Type","Subtotal","Tax","Shipping","Total","Payment Method","Tracking Number","Items Count"';
+      const csv = [header, ...csvContent].join('\n');
+
+      // Create blob and download
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `orders-${new Date().toISOString().split('T')[0]}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Export error:', error);
+      alert('Failed to export orders');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const hasFilters = status || fulfillmentType || search;
 
   const stats = loaderData.stats;
@@ -164,8 +215,18 @@ export default function AdminOrdersPage({ loaderData }: Route.ComponentProps) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-bold text-white">Orders</h1>
-        <div className="text-sm text-slate-400">
-          Total Orders: <span className="text-white font-semibold">{loaderData.total}</span>
+        <div className="flex items-center gap-4">
+          <Button
+            onClick={handleExportCSV}
+            disabled={exporting}
+            className="bg-green-600 hover:bg-green-500"
+          >
+            <Download className="w-4 h-4 mr-2" />
+            {exporting ? 'Exporting...' : 'Export CSV'}
+          </Button>
+          <div className="text-sm text-slate-400">
+            Total Orders: <span className="text-white font-semibold">{loaderData.total}</span>
+          </div>
         </div>
       </div>
 

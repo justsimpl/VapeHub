@@ -9,6 +9,8 @@ import {
   products,
   productVariants,
   activityLogs,
+  orderStatusHistory,
+  deliveryTracking,
 } from '../../../db/schema';
 import { eq, and, desc, gte, lte, ilike, or, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
@@ -805,5 +807,400 @@ export const adminRouter = router({
       });
 
       return { success: true, updatedCount: input.productIds.length };
+    }),
+
+  // Get order details with items, shipment, delivery tracking
+  getOrderDetails: procedure
+    .input(z.object({ orderId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const orderData = await ctx.db
+        .select({
+          order: orders,
+          user: users,
+          shipment: shipments,
+          delivery: deliveryTracking,
+        })
+        .from(orders)
+        .innerJoin(users, eq(orders.userId, users.id))
+        .leftJoin(shipments, eq(orders.id, shipments.orderId))
+        .leftJoin(deliveryTracking, eq(orders.id, deliveryTracking.orderId))
+        .where(eq(orders.id, input.orderId))
+        .limit(1);
+
+      if (orderData.length === 0) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Order not found' });
+      }
+
+      const { order, user, shipment, delivery } = orderData[0];
+
+      // Get order items
+      const items = await ctx.db
+        .select({
+          item: orderItems,
+          product: products,
+        })
+        .from(orderItems)
+        .leftJoin(products, eq(orderItems.productId, products.id))
+        .where(eq(orderItems.orderId, order.id));
+
+      // Get status history
+      const history = await ctx.db
+        .select()
+        .from(orderStatusHistory)
+        .where(eq(orderStatusHistory.orderId, order.id))
+        .orderBy(desc(orderStatusHistory.createdAt));
+
+      // Get addresses
+      const shippingAddr = order.shippingAddressId
+        ? await ctx.db.select().from(addresses).where(eq(addresses.id, order.shippingAddressId)).limit(1)
+        : null;
+
+      const billingAddr = order.billingAddressId
+        ? await ctx.db.select().from(addresses).where(eq(addresses.id, order.billingAddressId)).limit(1)
+        : null;
+
+      return {
+        order,
+        user: {
+          id: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+        },
+        items: items.map((i) => ({
+          id: i.item.id,
+          productId: i.item.productId,
+          productName: i.product?.name || 'Product',
+          productThumbnail: i.product?.thumbnailUrl,
+          quantity: i.item.quantity,
+          unitPrice: i.item.unitPrice.toString(),
+          total: i.item.total.toString(),
+        })),
+        shipment,
+        delivery,
+        shippingAddress: shippingAddr?.[0] || null,
+        billingAddress: billingAddr?.[0] || null,
+        statusHistory: history,
+      };
+    }),
+
+  // Get all shipments with filters
+  getAllShipments: procedure
+    .input(
+      z.object({
+        page: z.number().min(1).default(1),
+        limit: z.number().min(1).max(100).default(15),
+        carrier: z.string().optional(),
+        status: z.string().optional(),
+        search: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+
+      if (input.carrier) {
+        filters.push(eq(shipments.carrier, input.carrier));
+      }
+
+      if (input.status) {
+        filters.push(eq(shipments.status, input.status));
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      // Get total count
+      const countResult = await ctx.db
+        .select()
+        .from(shipments)
+        .where(whereClause);
+      const total = countResult.length;
+
+      // Get paginated results with order and user data
+      const offset = (input.page - 1) * input.limit;
+      const shipmentData = await ctx.db
+        .select({
+          shipment: shipments,
+          order: orders,
+          user: users,
+        })
+        .from(shipments)
+        .innerJoin(orders, eq(shipments.orderId, orders.id))
+        .innerJoin(users, eq(orders.userId, users.id))
+        .where(whereClause)
+        .orderBy(desc(shipments.createdAt))
+        .limit(input.limit)
+        .offset(offset);
+
+      // Apply search filter in memory if provided
+      let filtered = shipmentData;
+      if (input.search) {
+        const searchTerm = input.search.toLowerCase();
+        filtered = shipmentData.filter((s) => {
+          const firstName = s.user.firstName?.toLowerCase() || '';
+          const lastName = s.user.lastName?.toLowerCase() || '';
+          const trackingNum = s.shipment.trackingNumber?.toLowerCase() || '';
+          const orderId = s.order.id.toLowerCase();
+
+          return (
+            firstName.includes(searchTerm) ||
+            lastName.includes(searchTerm) ||
+            trackingNum.includes(searchTerm) ||
+            orderId.includes(searchTerm)
+          );
+        });
+      }
+
+      return {
+        shipments: filtered.map((s) => ({
+          id: s.shipment.id,
+          orderId: s.order.id,
+          orderIdShort: s.order.id.slice(0, 8).toUpperCase(),
+          carrier: s.shipment.carrier,
+          trackingNumber: s.shipment.trackingNumber,
+          trackingUrl: s.shipment.trackingUrl,
+          status: s.shipment.status,
+          customerName: `${s.user.firstName || ''} ${s.user.lastName || ''}`.trim(),
+          shippedAt: s.shipment.shippedAt,
+          deliveredAt: s.shipment.deliveredAt,
+          lastTrackingEvent: s.shipment.lastTrackingEvent,
+        })),
+        total: filtered.length,
+        page: input.page,
+        limit: input.limit,
+        totalPages: Math.ceil(filtered.length / input.limit),
+      };
+    }),
+
+  // Get all local deliveries with filters
+  getAllDeliveries: procedure
+    .input(
+      z.object({
+        page: z.number().min(1).default(1),
+        limit: z.number().min(1).max(100).default(15),
+        status: z.string().optional(),
+        search: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+
+      if (input.status) {
+        filters.push(eq(deliveryTracking.status, input.status));
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      // Get total count
+      const countResult = await ctx.db
+        .select()
+        .from(deliveryTracking)
+        .where(whereClause);
+      const total = countResult.length;
+
+      // Get paginated results with order and user data
+      const offset = (input.page - 1) * input.limit;
+      const deliveryData = await ctx.db
+        .select({
+          delivery: deliveryTracking,
+          order: orders,
+          user: users,
+        })
+        .from(deliveryTracking)
+        .innerJoin(orders, eq(deliveryTracking.orderId, orders.id))
+        .innerJoin(users, eq(orders.userId, users.id))
+        .where(whereClause)
+        .orderBy(desc(deliveryTracking.createdAt))
+        .limit(input.limit)
+        .offset(offset);
+
+      // Apply search filter in memory if provided
+      let filtered = deliveryData;
+      if (input.search) {
+        const searchTerm = input.search.toLowerCase();
+        filtered = deliveryData.filter((d) => {
+          const firstName = d.user.firstName?.toLowerCase() || '';
+          const lastName = d.user.lastName?.toLowerCase() || '';
+          const driverName = d.delivery.driverName?.toLowerCase() || '';
+          const orderId = d.order.id.toLowerCase();
+
+          return (
+            firstName.includes(searchTerm) ||
+            lastName.includes(searchTerm) ||
+            driverName.includes(searchTerm) ||
+            orderId.includes(searchTerm)
+          );
+        });
+      }
+
+      return {
+        deliveries: filtered.map((d) => ({
+          id: d.delivery.id,
+          orderId: d.order.id,
+          orderIdShort: d.order.id.slice(0, 8).toUpperCase(),
+          driverName: d.delivery.driverName,
+          driverPhone: d.delivery.driverPhone,
+          vehicleDescription: d.delivery.vehicleDescription,
+          currentLat: d.delivery.currentLat,
+          currentLng: d.delivery.currentLng,
+          estimatedArrival: d.delivery.estimatedArrival,
+          status: d.delivery.status,
+          customerName: `${d.user.firstName || ''} ${d.user.lastName || ''}`.trim(),
+          lastUpdated: d.delivery.lastUpdated,
+        })),
+        total: filtered.length,
+        page: input.page,
+        limit: input.limit,
+        totalPages: Math.ceil(filtered.length / input.limit),
+      };
+    }),
+
+  // Update shipment tracking information
+  updateShipment: procedure
+    .input(
+      z.object({
+        shipmentId: z.string().uuid(),
+        carrier: z.string().optional(),
+        trackingNumber: z.string().optional(),
+        trackingUrl: z.string().optional(),
+        status: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const updateData: any = {
+        updatedAt: new Date(),
+      };
+
+      if (input.carrier) updateData.carrier = input.carrier;
+      if (input.trackingNumber) updateData.trackingNumber = input.trackingNumber;
+      if (input.trackingUrl) updateData.trackingUrl = input.trackingUrl;
+      if (input.status) updateData.status = input.status;
+
+      await ctx.db
+        .update(shipments)
+        .set(updateData)
+        .where(eq(shipments.id, input.shipmentId));
+
+      return { success: true };
+    }),
+
+  // Update delivery tracking information
+  updateDeliveryTracking: procedure
+    .input(
+      z.object({
+        deliveryId: z.string().uuid(),
+        driverName: z.string().optional(),
+        driverPhone: z.string().optional(),
+        vehicleDescription: z.string().optional(),
+        currentLat: z.number().optional(),
+        currentLng: z.number().optional(),
+        estimatedArrival: z.date().optional(),
+        status: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const updateData: any = {
+        updatedAt: new Date(),
+        lastUpdated: new Date(),
+      };
+
+      if (input.driverName !== undefined) updateData.driverName = input.driverName;
+      if (input.driverPhone !== undefined) updateData.driverPhone = input.driverPhone;
+      if (input.vehicleDescription !== undefined) updateData.vehicleDescription = input.vehicleDescription;
+      if (input.currentLat !== undefined) updateData.currentLat = input.currentLat;
+      if (input.currentLng !== undefined) updateData.currentLng = input.currentLng;
+      if (input.estimatedArrival !== undefined) updateData.estimatedArrival = input.estimatedArrival;
+      if (input.status !== undefined) updateData.status = input.status;
+
+      await ctx.db
+        .update(deliveryTracking)
+        .set(updateData)
+        .where(eq(deliveryTracking.id, input.deliveryId));
+
+      return { success: true };
+    }),
+
+  // Export orders to CSV format
+  exportOrdersCSV: procedure
+    .input(
+      z.object({
+        startDate: z.date().optional(),
+        endDate: z.date().optional(),
+        status: z.array(z.string()).optional(),
+        fulfillmentType: z.array(z.string()).optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+
+      if (input.startDate) {
+        filters.push(gte(orders.createdAt, input.startDate));
+      }
+      if (input.endDate) {
+        filters.push(lte(orders.createdAt, input.endDate));
+      }
+      if (input.status && input.status.length > 0) {
+        filters.push(sql`${orders.status} = ANY(${input.status})`);
+      }
+      if (input.fulfillmentType && input.fulfillmentType.length > 0) {
+        filters.push(sql`${orders.fulfillmentType} = ANY(${input.fulfillmentType})`);
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      const orderData = await ctx.db
+        .select({
+          order: orders,
+          user: users,
+          shipment: shipments,
+        })
+        .from(orders)
+        .innerJoin(users, eq(orders.userId, users.id))
+        .leftJoin(shipments, eq(orders.id, shipments.orderId))
+        .where(whereClause)
+        .orderBy(desc(orders.createdAt));
+
+      // Get item counts for each order
+      const itemCounts = await Promise.all(
+        orderData.map(async (o) => {
+          const items = await ctx.db
+            .select()
+            .from(orderItems)
+            .where(eq(orderItems.orderId, o.order.id));
+          return { orderId: o.order.id, count: items.length };
+        })
+      );
+
+      const csvData = orderData.map((o) => {
+        const itemCount = itemCounts.find((ic) => ic.orderId === o.order.id)?.count || 0;
+        return {
+          orderId: o.order.id,
+          customerName: `${o.user.firstName || ''} ${o.user.lastName || ''}`.trim(),
+          email: o.user.email,
+          date: new Date(o.order.createdAt).toISOString().split('T')[0],
+          status: o.order.status,
+          fulfillmentType: o.order.fulfillmentType,
+          subtotal: o.order.subtotal.toString(),
+          tax: o.order.tax.toString(),
+          shippingCost: (o.order.shippingCost || '0').toString(),
+          total: o.order.total.toString(),
+          paymentMethod: o.order.paymentMethod || '',
+          trackingNumber: o.shipment?.trackingNumber || '',
+          itemsCount: itemCount.toString(),
+        };
+      });
+
+      return { csvData, count: csvData.length };
     }),
 });

@@ -96,6 +96,7 @@ export async function handleOAuthCallback(
           firstName,
           lastName,
           imageUrl: oauthUser.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(oauthUser.email)}`,
+          emailVerified: new Date(), // OAuth providers verify email automatically
         })
         .returning({ id: users.id });
 
