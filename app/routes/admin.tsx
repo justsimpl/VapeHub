@@ -4,7 +4,7 @@ import type { Route } from './+types/admin';
 import { callTrpc } from '~/utils/trpc.server';
 import { redirect } from 'react-router';
 import { Button } from '~/components/ui/button';
-import { LayoutGrid, Package, Users, LogOut, Boxes, Truck, MapPin } from 'lucide-react';
+import { LayoutGrid, Package, Users, LogOut, Boxes, Truck, MapPin, BarChart3 } from 'lucide-react';
 
 export const meta: MetaFunction = () => {
   return [
@@ -63,6 +63,12 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
       href: '/admin/products',
       icon: Boxes,
       active: currentPath.startsWith('/admin/products'),
+    },
+    {
+      label: 'Analytics',
+      href: '/admin/analytics',
+      icon: BarChart3,
+      active: currentPath.startsWith('/admin/analytics'),
     },
     {
       label: 'Users',

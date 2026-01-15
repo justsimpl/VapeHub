@@ -28,9 +28,6 @@ export default defineConfig(async () => {
       tsconfigPaths.default(),
     ],
     server: {
-      host: '0.0.0.0',
-      port: 3000,
-      allowedHosts: [process.env.PREDEV_DEPLOYMENT_URL || 'vapehub-924c.pre.dev'],
       watch: {
         ignored: ignoredPaths
       },

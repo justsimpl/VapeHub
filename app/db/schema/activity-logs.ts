@@ -24,6 +24,9 @@ export const ACTIVITY_ACTIONS = {
   WISHLIST_CREATED: 'wishlist_created',
   WISHLIST_UPDATED: 'wishlist_updated',
   USER_UPDATED: 'user_updated',
+  REPORT_GENERATED: 'report_generated',
+  FILTER_APPLIED: 'filter_applied',
+  ANALYTICS_VIEWED: 'analytics_viewed',
 } as const;
 
 export type ActivityAction = typeof ACTIVITY_ACTIONS[keyof typeof ACTIVITY_ACTIONS];

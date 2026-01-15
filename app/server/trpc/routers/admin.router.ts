@@ -1203,4 +1203,457 @@ export const adminRouter = router({
 
       return { csvData, count: csvData.length };
     }),
+
+  // Story 1: Get activity dashboard with aggregated stats
+  getActivityDashboard: procedure
+    .query(async ({ ctx }) => {
+      ensureAdmin(ctx);
+
+      const allActivities = await ctx.db.select().from(activityLogs);
+
+      // Count by action type
+      const actionCounts: Record<string, number> = {};
+      allActivities.forEach((a) => {
+        actionCounts[a.action] = (actionCounts[a.action] || 0) + 1;
+      });
+
+      // Count unique users
+      const uniqueUsers = new Set(allActivities.map((a) => a.userId).filter(Boolean)).size;
+
+      // Last 7 days trend
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+      const recentActivities = allActivities.filter(
+        (a) => new Date(a.createdAt).getTime() >= sevenDaysAgo.getTime()
+      );
+
+      // Top entities accessed
+      const entityCounts: Record<string, number> = {};
+      recentActivities.forEach((a) => {
+        const key = `${a.entityType}-${a.entityId}`;
+        entityCounts[key] = (entityCounts[key] || 0) + 1;
+      });
+
+      return {
+        totalActions: allActivities.length,
+        uniqueUsers,
+        actionBreakdown: actionCounts,
+        last7DaysCount: recentActivities.length,
+      };
+    }),
+
+  // Story 2: Track user actions with detailed filtering
+  getFilteredActivityHistory: procedure
+    .input(
+      z.object({
+        page: z.number().min(1).default(1),
+        limit: z.number().min(1).max(100).default(20),
+        startDate: z.date().optional(),
+        endDate: z.date().optional(),
+        action: z.string().optional(),
+        userId: z.string().uuid().optional(),
+        entityType: z.string().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+
+      if (input.startDate) {
+        filters.push(gte(activityLogs.createdAt, input.startDate));
+      }
+      if (input.endDate) {
+        filters.push(lte(activityLogs.createdAt, input.endDate));
+      }
+      if (input.action) {
+        filters.push(eq(activityLogs.action, input.action));
+      }
+      if (input.userId) {
+        filters.push(eq(activityLogs.userId, input.userId));
+      }
+      if (input.entityType) {
+        filters.push(eq(activityLogs.entityType, input.entityType));
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      // Get total count
+      const countResult = await ctx.db
+        .select()
+        .from(activityLogs)
+        .where(whereClause);
+      const total = countResult.length;
+
+      // Get paginated results
+      const offset = (input.page - 1) * input.limit;
+      const activities = await ctx.db
+        .select({
+          activity: activityLogs,
+          user: users,
+        })
+        .from(activityLogs)
+        .leftJoin(users, eq(activityLogs.userId, users.id))
+        .where(whereClause)
+        .orderBy(desc(activityLogs.createdAt))
+        .limit(input.limit)
+        .offset(offset);
+
+      return {
+        activities: activities.map((a) => ({
+          id: a.activity.id,
+          action: a.activity.action,
+          entityType: a.activity.entityType,
+          entityId: a.activity.entityId,
+          metadata: a.activity.metadata,
+          timestamp: a.activity.createdAt,
+          userName: a.user
+            ? `${a.user.firstName || ''} ${a.user.lastName || ''}`.trim() ||
+              a.user.email
+            : 'System',
+          userEmail: a.user?.email,
+          ipAddress: a.activity.ipAddress,
+        })),
+        total,
+        page: input.page,
+        limit: input.limit,
+        totalPages: Math.ceil(total / input.limit),
+      };
+    }),
+
+  // Story 3: Get sales analytics data
+  getSalesAnalytics: procedure
+    .input(
+      z.object({
+        startDate: z.date().optional(),
+        endDate: z.date().optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+      if (input.startDate) {
+        filters.push(gte(orders.createdAt, input.startDate));
+      }
+      if (input.endDate) {
+        filters.push(lte(orders.createdAt, input.endDate));
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+      const orderList = await ctx.db.select().from(orders).where(whereClause);
+
+      // Revenue by period (daily)
+      const revenueByDate: Record<string, number> = {};
+      orderList.forEach((o) => {
+        const date = new Date(o.createdAt);
+        const dateStr = date.toISOString().split('T')[0];
+        if (!revenueByDate[dateStr]) {
+          revenueByDate[dateStr] = 0;
+        }
+        revenueByDate[dateStr] += parseFloat(o.total.toString());
+      });
+
+      // Top products by revenue
+      const itemData = await ctx.db
+        .select({
+          product: products,
+          item: orderItems,
+        })
+        .from(orderItems)
+        .leftJoin(products, eq(orderItems.productId, products.id))
+        .where(
+          products.id
+            ? undefined
+            : undefined
+        );
+
+      const productRevenue: Record<string, { name: string; revenue: number; count: number }> = {};
+      itemData.forEach((d) => {
+        if (d.product) {
+          if (!productRevenue[d.product.id]) {
+            productRevenue[d.product.id] = {
+              name: d.product.name,
+              revenue: 0,
+              count: 0,
+            };
+          }
+          productRevenue[d.product.id].revenue += parseFloat(d.item.total.toString());
+          productRevenue[d.product.id].count++;
+        }
+      });
+
+      const topProducts = Object.entries(productRevenue)
+        .sort((a, b) => b[1].revenue - a[1].revenue)
+        .slice(0, 10)
+        .map(([_, data]) => data);
+
+      // Payment method breakdown
+      const paymentBreakdown: Record<string, number> = {};
+      orderList.forEach((o) => {
+        const method = o.paymentMethod || 'unknown';
+        paymentBreakdown[method] = (paymentBreakdown[method] || 0) + 1;
+      });
+
+      // Fulfillment type breakdown
+      const fulfillmentBreakdown: Record<string, number> = {};
+      orderList.forEach((o) => {
+        fulfillmentBreakdown[o.fulfillmentType] = (fulfillmentBreakdown[o.fulfillmentType] || 0) + 1;
+      });
+
+      const totalRevenue = orderList.reduce((sum, o) => sum + parseFloat(o.total.toString()), 0);
+
+      return {
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        totalOrders: orderList.length,
+        averageOrderValue:
+          orderList.length > 0 ? Math.round((totalRevenue / orderList.length) * 100) / 100 : 0,
+        revenueByDate,
+        topProducts,
+        paymentBreakdown,
+        fulfillmentBreakdown,
+      };
+    }),
+
+  // Story 4: Monitor product performance
+  getProductPerformance: procedure
+    .input(
+      z.object({
+        page: z.number().min(1).default(1),
+        limit: z.number().min(1).max(100).default(20),
+        sortBy: z.enum(['views', 'sales', 'revenue', 'conversion']).default('revenue'),
+        sortOrder: z.enum(['asc', 'desc']).default('desc'),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      // Get all products
+      const productList = await ctx.db.select().from(products);
+
+      // Get view counts
+      const productViews = await ctx.db
+        .select({
+          productId: sql`${activityLogs.entityId}`,
+          count: sql`COUNT(*) as count`,
+        })
+        .from(activityLogs)
+        .where(eq(activityLogs.action, 'product_viewed'))
+        .groupBy(activityLogs.entityId);
+
+      const viewCountMap = Object.fromEntries(
+        productViews.map((pv: any) => [pv.productId, parseInt(pv.count)])
+      );
+
+      // Get sales data per product
+      const salesData = await ctx.db
+        .select({
+          productId: orderItems.productId,
+          totalSales: sql`COUNT(*)`,
+          totalRevenue: sql`SUM(${orderItems.total})`,
+        })
+        .from(orderItems)
+        .groupBy(orderItems.productId);
+
+      const salesMap = Object.fromEntries(
+        salesData.map((s: any) => [
+          s.productId,
+          { count: parseInt(s.totalSales), revenue: parseFloat(s.totalRevenue) },
+        ])
+      );
+
+      // Calculate performance metrics
+      const performanceData = productList.map((p) => {
+        const views = viewCountMap[p.id] || 0;
+        const sales = salesMap[p.id];
+        const salesCount = sales?.count || 0;
+        const revenue = sales?.revenue || 0;
+        const conversionRate = views > 0 ? ((salesCount / views) * 100).toFixed(2) : '0';
+
+        return {
+          id: p.id,
+          name: p.name,
+          views,
+          sales: salesCount,
+          revenue: Math.round(parseFloat(revenue as string) * 100) / 100,
+          conversionRate: parseFloat(conversionRate),
+          price: parseFloat(p.price.toString()),
+          inventory: p.inventory,
+          thumbnailUrl: p.thumbnailUrl,
+        };
+      });
+
+      // Sort data
+      performanceData.sort((a, b) => {
+        let comparison = 0;
+        switch (input.sortBy) {
+          case 'views':
+            comparison = a.views - b.views;
+            break;
+          case 'sales':
+            comparison = a.sales - b.sales;
+            break;
+          case 'revenue':
+            comparison = a.revenue - b.revenue;
+            break;
+          case 'conversion':
+            comparison = a.conversionRate - b.conversionRate;
+            break;
+        }
+        return input.sortOrder === 'desc' ? -comparison : comparison;
+      });
+
+      // Paginate
+      const offset = (input.page - 1) * input.limit;
+      const paginatedData = performanceData.slice(offset, offset + input.limit);
+
+      return {
+        products: paginatedData,
+        total: performanceData.length,
+        page: input.page,
+        limit: input.limit,
+        totalPages: Math.ceil(performanceData.length / input.limit),
+      };
+    }),
+
+  // Story 6: Generate activity reports (CSV data preparation)
+  generateActivityReport: procedure
+    .input(
+      z.object({
+        startDate: z.date().optional(),
+        endDate: z.date().optional(),
+        reportType: z.enum(['activity', 'sales', 'products']).default('activity'),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      ensureAdmin(ctx);
+
+      const filters = [];
+      if (input.startDate) {
+        filters.push(gte(activityLogs.createdAt, input.startDate));
+      }
+      if (input.endDate) {
+        filters.push(lte(activityLogs.createdAt, input.endDate));
+      }
+
+      const whereClause = filters.length > 0 ? and(...filters) : undefined;
+
+      if (input.reportType === 'activity') {
+        const activities = await ctx.db
+          .select({
+            activity: activityLogs,
+            user: users,
+          })
+          .from(activityLogs)
+          .leftJoin(users, eq(activityLogs.userId, users.id))
+          .where(whereClause)
+          .orderBy(desc(activityLogs.createdAt));
+
+        const csvData = activities.map((a) => ({
+          timestamp: new Date(a.activity.createdAt).toISOString(),
+          action: a.activity.action,
+          entityType: a.activity.entityType,
+          entityId: a.activity.entityId,
+          userName: a.user
+            ? `${a.user.firstName || ''} ${a.user.lastName || ''}`.trim() ||
+              a.user.email
+            : 'System',
+          userEmail: a.user?.email || '',
+          metadata: JSON.stringify(a.activity.metadata || {}),
+        }));
+
+        return { csvData, reportType: 'activity' };
+      } else if (input.reportType === 'sales') {
+        const salesFilters = [];
+        if (input.startDate) {
+          salesFilters.push(gte(orders.createdAt, input.startDate));
+        }
+        if (input.endDate) {
+          salesFilters.push(lte(orders.createdAt, input.endDate));
+        }
+
+        const salesWhereClause = salesFilters.length > 0 ? and(...salesFilters) : undefined;
+        const orderData = await ctx.db
+          .select({
+            order: orders,
+            user: users,
+          })
+          .from(orders)
+          .innerJoin(users, eq(orders.userId, users.id))
+          .where(salesWhereClause)
+          .orderBy(desc(orders.createdAt));
+
+        const csvData = orderData.map((o) => ({
+          orderId: o.order.id,
+          date: new Date(o.order.createdAt).toISOString().split('T')[0],
+          customerName: `${o.user.firstName || ''} ${o.user.lastName || ''}`.trim(),
+          email: o.user.email,
+          status: o.order.status,
+          fulfillmentType: o.order.fulfillmentType,
+          paymentMethod: o.order.paymentMethod || '',
+          subtotal: parseFloat(o.order.subtotal.toString()).toFixed(2),
+          tax: parseFloat(o.order.tax.toString()).toFixed(2),
+          shippingCost: parseFloat((o.order.shippingCost || '0').toString()).toFixed(2),
+          total: parseFloat(o.order.total.toString()).toFixed(2),
+        }));
+
+        return { csvData, reportType: 'sales' };
+      } else {
+        // products report
+        const allProducts = await ctx.db.select().from(products);
+
+        // Get view and sales counts
+        const productViews = await ctx.db
+          .select({
+            productId: sql`${activityLogs.entityId}`,
+            count: sql`COUNT(*) as count`,
+          })
+          .from(activityLogs)
+          .where(eq(activityLogs.action, 'product_viewed'))
+          .groupBy(activityLogs.entityId);
+
+        const viewCountMap = Object.fromEntries(
+          productViews.map((pv: any) => [pv.productId, parseInt(pv.count)])
+        );
+
+        const salesData = await ctx.db
+          .select({
+            productId: orderItems.productId,
+            totalSales: sql`COUNT(*)`,
+            totalRevenue: sql`SUM(${orderItems.total})`,
+          })
+          .from(orderItems)
+          .groupBy(orderItems.productId);
+
+        const salesMap = Object.fromEntries(
+          salesData.map((s: any) => [
+            s.productId,
+            { count: parseInt(s.totalSales), revenue: parseFloat(s.totalRevenue) },
+          ])
+        );
+
+        const csvData = allProducts.map((p) => {
+          const views = viewCountMap[p.id] || 0;
+          const sales = salesMap[p.id];
+          const salesCount = sales?.count || 0;
+          const revenue = sales?.revenue || 0;
+          const conversionRate = views > 0 ? ((salesCount / views) * 100).toFixed(2) : '0';
+
+          return {
+            productId: p.id,
+            name: p.name,
+            category: p.category,
+            brand: p.brand,
+            price: parseFloat(p.price.toString()).toFixed(2),
+            inventory: p.inventory.toString(),
+            views: views.toString(),
+            sales: salesCount.toString(),
+            revenue: parseFloat(revenue as string).toFixed(2),
+            conversionRate: conversionRate,
+          };
+        });
+
+        return { csvData, reportType: 'products' };
+      }
+    }),
 });
