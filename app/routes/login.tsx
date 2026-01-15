@@ -115,12 +115,12 @@ export default function LoginPage({ actionData }: Route.ComponentProps) {
                 <Field>
                   <div className="flex items-center justify-between">
                     <FieldLabel htmlFor="password">Password</FieldLabel>
-                    <a
-                      href="#"
+                    <Link
+                      to="/forgot-password"
                       className="text-sm text-cyan-400 hover:text-cyan-300 transition-colors"
                     >
                       Forgot password?
-                    </a>
+                    </Link>
                   </div>
                   <Input
                     id="password"

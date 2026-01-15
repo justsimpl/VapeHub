@@ -1,6 +1,16 @@
 "use client"
 
-import { Home, Settings, LogOut } from "lucide-react"
+import {
+  Zap,
+  LayoutDashboard,
+  ShoppingBag,
+  Heart,
+  MapPin,
+  CreditCard,
+  Settings,
+  LogOut,
+  HelpCircle
+} from "lucide-react"
 import { useAuth } from "~/utils/auth"
 
 import {
@@ -9,15 +19,24 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
 } from "~/components/ui/sidebar"
 
-const navItems = [
-  { title: "Dashboard", icon: Home, href: "/dashboard" },
-  { title: "Settings", icon: Settings, href: "/dashboard/settings" },
+const mainNavItems = [
+  { title: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
+  { title: "Orders", icon: ShoppingBag, href: "/orders" },
+  { title: "Wishlist", icon: Heart, href: "/wishlist" },
+]
+
+const accountNavItems = [
+  { title: "Addresses", icon: MapPin, href: "/addresses" },
+  { title: "Payment Methods", icon: CreditCard, href: "/payments" },
+  { title: "Settings", icon: Settings, href: "/settings" },
 ]
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -30,12 +49,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <a href="/">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <Home className="size-4" />
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-purple-600 to-cyan-600">
+                  <Zap className="size-5 text-white" />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">pre.dev</span>
-                  <span className="truncate text-xs text-muted-foreground">Dashboard</span>
+                  <span className="truncate font-semibold">VapeHub</span>
+                  <span className="truncate text-xs text-muted-foreground">My Account</span>
                 </div>
               </a>
             </SidebarMenuButton>
@@ -45,9 +64,30 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
       <SidebarContent>
         <SidebarGroup>
+          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navItems.map((item) => (
+              {mainNavItems.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton asChild>
+                    <a href={item.href}>
+                      <item.icon className="size-4" />
+                      <span>{item.title}</span>
+                    </a>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarSeparator />
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Account</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {accountNavItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild>
                     <a href={item.href}>
@@ -64,6 +104,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
       <SidebarFooter>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild>
+              <a href="/help">
+                <HelpCircle className="size-4" />
+                <span>Help & Support</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => signOut()}>
               <LogOut className="size-4" />
