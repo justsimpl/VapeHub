@@ -92,15 +92,26 @@ interface TrackingInfo {
 export class ShipEngineClient {
   private apiKey: string;
   private baseUrl: string = 'https://api.shipengine.com/v1';
+  private isProduction: boolean;
 
   constructor(config: ShipEngineConfig) {
     if (!config.apiKey) {
       throw new Error('ShipEngine API key is required');
     }
+
+    // Validate API key format in production
+    this.isProduction = process.env.NODE_ENV === 'production';
+
+    if (this.isProduction && config.apiKey.includes('test')) {
+      console.warn('⚠️  Warning: ShipEngine API key appears to be a test key in production environment');
+    }
+
     this.apiKey = config.apiKey;
     if (config.baseUrl) {
       this.baseUrl = config.baseUrl;
     }
+
+    console.log(`✅ ShipEngine client initialized (${this.isProduction ? 'production' : 'development'})`);
   }
 
   private async request<T>(

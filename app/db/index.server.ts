@@ -6,10 +6,31 @@ import * as schema from './schema';
 let db: ReturnType<typeof createClient>;
 
 function createClient() {
-  // Use connection pooling in production
   const connectionString = process.env.DATABASE_URL!;
-  const client = postgres(connectionString, { max: 10 });
-  return drizzle(client, { schema });
+
+  if (!connectionString) {
+    throw new Error('DATABASE_URL environment variable is not set');
+  }
+
+  // Production-optimized connection pool settings
+  const poolConfig: Parameters<typeof postgres>[1] = {
+    // Connection pool settings
+    max: process.env.NODE_ENV === 'production' ? 20 : 10, // More connections in production
+    idle_timeout: process.env.NODE_ENV === 'production' ? 30 : 60, // 30 seconds in production
+    connect_timeout: process.env.NODE_ENV === 'production' ? 10 : 30,
+
+    // SSL settings for production
+    ssl: process.env.NODE_ENV === 'production' ? 'require' : false,
+  };
+
+  try {
+    const client = postgres(connectionString, poolConfig);
+    return drizzle(client, { schema });
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error('Failed to connect to database:', errorMessage);
+    throw new Error(`Database connection failed: ${errorMessage}`);
+  }
 }
 
 // Use a singleton pattern for database connections

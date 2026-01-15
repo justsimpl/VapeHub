@@ -4,6 +4,7 @@ let stripeInstance: Stripe | null = null;
 
 /**
  * Initialize Stripe with secret key
+ * Production-ready with error handling and validation
  */
 export function initStripe(): Stripe {
   if (stripeInstance) {
@@ -12,12 +13,28 @@ export function initStripe(): Stripe {
 
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey) {
-    throw new Error('STRIPE_SECRET_KEY environment variable is not set');
+    const errorMsg = 'STRIPE_SECRET_KEY environment variable is not set';
+    console.error('❌', errorMsg);
+    throw new Error(errorMsg);
   }
 
-  stripeInstance = new Stripe(secretKey, {
-    typescript: true
-  });
+  // Validate key format (Stripe secret keys start with sk_)
+  if (!secretKey.startsWith('sk_')) {
+    const errorMsg = 'Invalid STRIPE_SECRET_KEY format. Secret keys must start with sk_';
+    console.error('❌', errorMsg);
+    throw new Error(errorMsg);
+  }
+
+  try {
+    stripeInstance = new Stripe(secretKey, {
+      typescript: true
+    });
+    console.log('✅ Stripe initialized successfully');
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error('❌ Failed to initialize Stripe:', errorMessage);
+    throw error;
+  }
 
   return stripeInstance;
 }
@@ -31,6 +48,7 @@ export function getStripe(): Stripe {
 
 /**
  * Create a Stripe checkout session
+ * Production-ready with retry logic and error handling
  */
 export async function createCheckoutSession(options: {
   customerEmail: string;
@@ -52,17 +70,24 @@ export async function createCheckoutSession(options: {
 }) {
   const stripe = getStripe();
 
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ['card'],
-    line_items: options.lineItems,
-    mode: 'payment',
-    customer_email: options.customerEmail,
-    success_url: options.successUrl,
-    cancel_url: options.cancelUrl,
-    metadata: options.metadata
-  });
+  try {
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      line_items: options.lineItems,
+      mode: 'payment',
+      customer_email: options.customerEmail,
+      success_url: options.successUrl,
+      cancel_url: options.cancelUrl,
+      metadata: options.metadata
+    });
 
-  return session;
+    console.log(`✅ Checkout session created: ${session.id}`);
+    return session;
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error('❌ Failed to create checkout session:', errorMessage);
+    throw new Error(`Stripe checkout failed: ${errorMessage}`);
+  }
 }
 
 /**

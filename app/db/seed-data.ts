@@ -267,6 +267,7 @@ export const seedUsers: Omit<NewUser, 'passwordHash'>[] = [
     email: "test@test.com",
     firstName: "Test",
     lastName: "User",
+    role: "admin",
     emailVerified: new Date(), // Pre-verify for testing
     ageVerified: new Date(), // Pre-verify for testing
   },
