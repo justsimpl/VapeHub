@@ -1,0 +1,10 @@
+{
+    "terminal.integrated.accessibleViewFocusOnCommandExecution": true,
+    "terminal.integrated.defaultProfile.windows": "Git Bash",
+    "terminal.integrated.enableImages": true,
+    "git.allowForcePush": true,
+    "git.autofetch": true,
+    "git.branchRandomName.enable": false,
+    "github.copilot.chat.agent.autoFix": true,
+    "mediaPreview.video.autoPlay": true
+}
